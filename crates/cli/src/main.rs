@@ -4,6 +4,7 @@ mod binary;
 mod broker;
 mod browser;
 mod caller;
+mod change_passphrase;
 mod client;
 mod config;
 mod daemon;
@@ -67,7 +68,8 @@ if the daemon refused the request."
 )]
 struct Cli {
     /// Read the passphrase from the first line of stdin instead of
-    /// DEADBOLT_PASSPHRASE (init, join, unlock).
+    /// DEADBOLT_PASSPHRASE (init, join, unlock); change-passphrase reads the
+    /// current passphrase on line 1 and the new one on line 2.
     #[arg(long, global = true)]
     passphrase_stdin: bool,
     /// Vault to act on (default: this device's default vault).
@@ -143,6 +145,8 @@ enum Commands {
     },
     /// Lock the store.
     Lock,
+    /// Change this device's passphrase and lock the store.
+    ChangePassphrase(change_passphrase::ChangePassphraseArgs),
     /// Each vault's state: why it is parked, frames no key opens yet, its
     /// newest pack and its remote.
     Status {
@@ -1157,6 +1161,9 @@ async fn run(cli: Cli) -> Result<ExitCode> {
             client::ensure_running(&paths).await?;
             client::simple(&paths, Command::Lock).await?;
             println!("locked");
+        }
+        Commands::ChangePassphrase(args) => {
+            change_passphrase::run(&paths, args, from_stdin).await?
         }
         Commands::Debug(DebugCommand::Whoami { json }) => caller::whoami(&paths, json).await?,
         Commands::Activity { since, limit, json } => {

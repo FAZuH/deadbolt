@@ -4793,6 +4793,8 @@ fn ssh_key_items() {
 mod broker;
 #[path = "cli/browser_fill.rs"]
 mod browser_fill;
+#[path = "cli/change_passphrase.rs"]
+mod change_passphrase;
 #[path = "cli/enroll.rs"]
 mod enroll;
 #[path = "cli/health.rs"]

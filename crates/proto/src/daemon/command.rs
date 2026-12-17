@@ -70,6 +70,13 @@ pub enum Command {
         /// Idle timeout in seconds; `None` uses the config file, `Some(0)` never locks.
         timeout_secs: Option<u64>,
     },
+    /// Changes this device's passphrase and locks the store. Rewrites only
+    /// its sealed passphrase slot, never the device root or vault data, and
+    /// deletes the quick unlock slot when the passphrase changes.
+    ChangePassphrase {
+        current: Secret,
+        passphrase: Secret,
+    },
     /// Unlocks the store with Touch ID using the enrolled biometric key set.
     UnlockBiometric {
         /// Idle timeout in seconds; `None` uses the config file, `Some(0)` never locks.
@@ -820,6 +827,7 @@ impl Command {
             // A passphrase, a recovery kit, a remote's credentials, an export.
             Self::Setup { .. }
             | Self::Unlock { .. }
+            | Self::ChangePassphrase { .. }
             | Self::Join { .. }
             | Self::RecoveryRotate { .. }
             | Self::RemoteSet { .. }
@@ -938,6 +946,7 @@ impl Command {
             Self::Stop => "stop",
             Self::Setup { .. } => "setup",
             Self::Unlock { .. } => "unlock",
+            Self::ChangePassphrase { .. } => "change-passphrase",
             Self::UnlockBiometric { .. } => "unlock-biometric",
             Self::TouchIdSet { .. } => "touch-id-set",
             Self::Lock => "lock",

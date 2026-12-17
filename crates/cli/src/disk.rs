@@ -807,6 +807,31 @@ impl Unlocked {
         })
     }
 
+    /// Rewrites the passphrase slot under `new`, leaving the device root,
+    /// seed, vaults and metadata untouched. A wrong `current` changes nothing;
+    /// when `current != new` the biometric slot is deleted before the commit,
+    /// so a quick unlock never outlives the passphrase it was enrolled under.
+    pub fn change_passphrase_with_params(
+        &self,
+        current: &[u8],
+        new: &[u8],
+        params: KdfParams,
+    ) -> Result<()> {
+        let check = self.passphrase_check()?;
+        if !check.matches(current) {
+            return Err(Error::WrongPassphrase);
+        }
+        let header = KdfHeader::generate(params)?;
+        let root = Zeroizing::new(*self.root);
+        let slots = passphrase_slot(&header, new, &root)?;
+        let mut inner = self.inner();
+        if current != new {
+            let _ = inner.device.blocks().delete(BIOMETRIC)?;
+        }
+        self.commit_device(&mut inner, &slots)?;
+        Ok(())
+    }
+
     /// Wraps the root under `key`, beside the opaque platform `token`,
     /// replacing any earlier biometric slot.
     pub fn set_biometric(&self, key: &[u8; KEY_LEN], token: &[u8]) -> Result<()> {

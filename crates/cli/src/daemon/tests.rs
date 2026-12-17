@@ -841,6 +841,118 @@ async fn touch_id_set_off_clears_slot_and_updates_status() {
 
 /// Settings are written to `config.toml` and a new idle timeout applies to
 /// the open vault at once; a status says what the file says.
+/// Changing the passphrase works locked or unlocked, locks the store on
+/// success, leaves it as it was on a wrong current passphrase, and refuses
+/// an empty or too-short new one.
+#[tokio::test]
+async fn change_passphrase_rewraps_and_locks() {
+    let dir = tempfile::tempdir().unwrap();
+    let fast = crate::disk::KdfParams {
+        m_cost_kib: 64,
+        t_cost: 1,
+        p_cost: 1,
+    };
+    let daemon = Daemon::new(test_paths(dir.path()), true, fast);
+    daemon
+        .setup(Zeroizing::new("test".to_string()), "laptop".into())
+        .await
+        .unwrap();
+    assert!(daemon.status().unlocked);
+    daemon
+        .change_passphrase(
+            Zeroizing::new("test".to_string()),
+            Zeroizing::new("new pass".to_string()),
+        )
+        .await
+        .unwrap();
+    assert!(!daemon.status().unlocked);
+
+    // Wrong current passphrase while locked: nothing changes, still locked.
+    let error = daemon
+        .change_passphrase(
+            Zeroizing::new("wrong current".to_string()),
+            Zeroizing::new("another pass".to_string()),
+        )
+        .await
+        .unwrap_err();
+    assert!(wrong_passphrase(&error), "{error:#}");
+    assert!(!daemon.status().unlocked);
+
+    // Wrong current while unlocked: the store stays unlocked and the old
+    // passphrase still works.
+    assert!(
+        daemon
+            .unlock(Zeroizing::new("new pass".to_string()), None)
+            .await
+            .is_ok()
+    );
+    let error = daemon
+        .change_passphrase(
+            Zeroizing::new("wrong current".to_string()),
+            Zeroizing::new("another pass".to_string()),
+        )
+        .await
+        .unwrap_err();
+    assert!(wrong_passphrase(&error), "{error:#}");
+    assert!(daemon.status().unlocked);
+
+    // A too-short or empty new passphrase is refused before any change.
+    let error = daemon
+        .change_passphrase(
+            Zeroizing::new("new pass".to_string()),
+            Zeroizing::new("short".to_string()),
+        )
+        .await
+        .unwrap_err();
+    assert!(error.to_string().contains("at least 8 characters"));
+    let error = daemon
+        .change_passphrase(
+            Zeroizing::new("new pass".to_string()),
+            Zeroizing::new(String::new()),
+        )
+        .await
+        .unwrap_err();
+    assert!(error.to_string().contains("cannot be empty"));
+    assert!(daemon.status().unlocked);
+
+    // Locked path from the new passphrase.
+    daemon.lock().await;
+    assert!(!daemon.status().unlocked);
+    daemon
+        .change_passphrase(
+            Zeroizing::new("new pass".to_string()),
+            Zeroizing::new("third pass".to_string()),
+        )
+        .await
+        .unwrap();
+    assert!(!daemon.status().unlocked);
+    assert!(
+        daemon
+            .unlock(Zeroizing::new("new pass".to_string()), None)
+            .await
+            .is_err()
+    );
+    assert!(
+        daemon
+            .unlock(Zeroizing::new("third pass".to_string()), None)
+            .await
+            .is_ok()
+    );
+    daemon.lock().await;
+
+    // A device that is not set up refuses.
+    let empty = tempfile::tempdir().unwrap();
+    let fresh = Daemon::new(test_paths(empty.path()), true, fast);
+    let error = fresh
+        .change_passphrase(
+            Zeroizing::new("test".to_string()),
+            Zeroizing::new("new pass".to_string()),
+        )
+        .await
+        .unwrap_err();
+    assert_eq!(crate::client::code(&error), Some(ErrorCode::NotInitialized));
+}
+
 #[tokio::test]
 async fn settings_set_writes_config_and_applies_the_timeout() {
     let dir = tempfile::tempdir().unwrap();

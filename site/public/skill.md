@@ -47,14 +47,14 @@ Deadbolt is built to be driven non-interactively from flags, environment variabl
 
 ### Global flags
 
-- `--passphrase-stdin` — read the passphrase from the first line of stdin instead of `DEADBOLT_PASSPHRASE` (`init`, `join`, `unlock`, or any command that triggers an unlock).
-- `-v, --vault <VAULT>` — vault to act on (default: this device's default vault). Rejected on commands where `--vault` does not apply (`init`, `join`, `unlock`, `lock`, `recover`, `run`, `inject`, `read`, `vault ls|rename|default`, `import --by-vault`, `health --all-vaults`, `health breaches`, `activity`, `receive`, `update`, `touchid`, `app`, `desktop`, `browser`, `debug`, `mcp`, and `send ls|show|revoke`).
+- `--passphrase-stdin` — read the passphrase from the first line of stdin instead of `DEADBOLT_PASSPHRASE` (`init`, `join`, `unlock`, or any command that triggers an unlock). For `change-passphrase`, line 1 is the current passphrase and line 2 the new one.
+- `-v, --vault <VAULT>` — vault to act on (default: this device's default vault). Rejected on commands where `--vault` does not apply (`init`, `join`, `unlock`, `lock`, `change-passphrase`, `recover`, `run`, `inject`, `read`, `vault ls|rename|default`, `import --by-vault`, `health --all-vaults`, `health breaches`, `activity`, `receive`, `update`, `touchid`, `app`, `desktop`, `browser`, `debug`, `mcp`, and `send ls|show|revoke`).
 
 ### Environment variables
 
 | Variable | Purpose |
 | --- | --- |
-| `DEADBOLT_PASSPHRASE` | Passphrase for non-interactive setup, join, or unlock (overridden by `--passphrase-stdin`). |
+| `DEADBOLT_PASSPHRASE` | Passphrase for non-interactive setup, join, unlock, or the current passphrase of `change-passphrase` (overridden by `--passphrase-stdin`). |
 | `DEADBOLT_HOME` | Override the encrypted store directory (default: `$XDG_DATA_HOME/deadbolt`). Each `DEADBOLT_HOME` gets its own isolated daemon socket. |
 | `DEADBOLT_NO_UI=1` | Prevent bare `deadbolt` outside a terminal from opening the desktop app. |
 | `DEADBOLT_NO_UPDATE_CHECK=1` | Disable background update notices. |
@@ -131,9 +131,15 @@ deadbolt unlock --timeout 8h
 deadbolt lock
 deadbolt status [--json]
 
+# Change this device's passphrase (at least 8 characters); always locks when it finishes
+printf 'old passphrase\nnew passphrase\n' | deadbolt --passphrase-stdin change-passphrase
+deadbolt change-passphrase --current-passphrase-file old.txt --new-passphrase-file new.txt
+
 # macOS Touch ID unlock
 deadbolt touchid [on | off | status]
 ```
+
+`deadbolt change-passphrase` works whether the store is locked or unlocked, rewrites only this device's sealed passphrase slot (vault data, device key and other devices are untouched), and always locks the store. It reads the current passphrase from `--current-passphrase-file`, line 1 of `--passphrase-stdin`, `DEADBOLT_PASSPHRASE`, or a hidden prompt, and the new passphrase from `--new-passphrase-file`, line 2 of `--passphrase-stdin`, or a hidden prompt. When the passphrase changes, the quick unlock slot is deleted (see `docs/touch-id.md`).
 
 On macOS, `deadbolt unlock` (and the unlock before any other command) first tries quick unlock (Touch ID, or With this Mac set in the app's Settings) when it's ready, unless `--passphrase-stdin`, `DEADBOLT_PASSPHRASE` or an SSH session is in play; it falls back to the passphrase. `deadbolt touchid off` turns quick unlock off entirely (`unlock_method = "passphrase"`).
 

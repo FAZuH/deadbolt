@@ -407,6 +407,15 @@ fn every_command_has_a_policy() {
     };
     assert!(import.carries_client_secret() && inspect.carries_client_secret());
     assert!(!inspect.policy().keepalive);
+    // Changing a passphrase carries two secrets of the client's, is busy and
+    // keeps the store open only as use does, and never prints them.
+    let change = Command::ChangePassphrase {
+        current: Secret::new("oldpass1"),
+        passphrase: Secret::new("newpass1"),
+    };
+    assert!(change.carries_client_secret());
+    assert!(change.policy().keepalive && change.policy().busy);
+    assert!(!format!("{change:?}").contains("oldpass1"));
     // A passkey ceremony carries a secret of the client's only with the
     // passphrase: Touch ID asks for none.
     let get = |passphrase| Command::PasskeyGet {
@@ -656,6 +665,7 @@ fn names_match_the_wire() {
         r#"{"cmd":"touch-id-set","enabled":true}"#,
         r#"{"cmd":"settings-set","unlock_timeout_secs":null}"#,
         r#"{"cmd":"unlock","passphrase":"hunter22","timeout_secs":null}"#,
+        r#"{"cmd":"change-passphrase","current":"oldpass1","passphrase":"newpass1"}"#,
         r#"{"cmd":"autofill-status"}"#,
         r#"{"cmd":"send-list"}"#,
         r#"{"cmd":"browser-enroll"}"#,

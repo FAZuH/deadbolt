@@ -22,6 +22,7 @@ mod macos_autofill;
 pub(crate) mod migrate_v1;
 mod pairing;
 mod passkeys;
+mod passphrase;
 mod recovery;
 pub(crate) mod remote;
 mod secrets;
