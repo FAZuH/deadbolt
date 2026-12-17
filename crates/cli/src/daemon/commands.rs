@@ -179,6 +179,14 @@ impl Daemon {
                     Reply::Unlocked { migrated }
                 })
             }
+            Command::ChangePassphrase {
+                current,
+                passphrase,
+            } => {
+                self.change_passphrase(current.into_inner(), passphrase.into_inner())
+                    .await?;
+                Ok(Reply::Done)
+            }
             Command::UnlockBiometric { timeout_secs } => {
                 let caller_pid = (ctx.caller.pid != 0).then_some(ctx.caller.pid);
                 self.unlock_biometric_for_caller(ctx.conv, timeout_secs, UNLOCK_REASON, caller_pid)

@@ -49,6 +49,84 @@ fn the_passphrase_opens_the_device_and_nothing_else_does() {
     assert_eq!(&**store.meta_get("cli/name").unwrap().unwrap(), b"laptop");
 }
 
+/// Rewriting the passphrase slot keeps the device root, seed and metadata,
+/// rejects a wrong current passphrase without changing anything, and drops
+/// the quick unlock slot only when the passphrase actually changes.
+#[test]
+fn changing_the_passphrase_rewraps_the_slot_and_drops_quick_unlock() {
+    let dir = tempfile::tempdir().unwrap();
+    let store = init_with_params(dir.path(), b"pass", &[7; 32], FAST).unwrap();
+    store.meta_set("cli/name", b"laptop").unwrap();
+    let key = generate_biometric_key().unwrap();
+    store.set_biometric(&key, b"token").unwrap();
+
+    assert!(matches!(
+        store.change_passphrase_with_params(b"nope", b"newpass", FAST),
+        Err(Error::WrongPassphrase)
+    ));
+    assert!(store.passphrase_check().unwrap().matches(b"pass"));
+    assert!(!store.passphrase_check().unwrap().matches(b"newpass"));
+    assert!(store.check_biometric(&key).unwrap());
+    assert_eq!(
+        store.biometric_token().unwrap().as_deref(),
+        Some(&b"token"[..])
+    );
+
+    store
+        .change_passphrase_with_params(b"pass", b"newpass", FAST)
+        .unwrap();
+    assert!(!store.passphrase_check().unwrap().matches(b"pass"));
+    assert!(store.passphrase_check().unwrap().matches(b"newpass"));
+    assert!(!store.check_biometric(&key).unwrap());
+    assert_eq!(store.biometric_token().unwrap(), None);
+    assert_eq!(store.device_seed(), &[7; 32]);
+    assert_eq!(&**store.meta_get("cli/name").unwrap().unwrap(), b"laptop");
+    drop(store);
+
+    assert!(matches!(
+        unlock(dir.path(), b"pass"),
+        Err(Error::WrongPassphrase)
+    ));
+    let store = unlock(dir.path(), b"newpass").unwrap();
+    assert_eq!(store.device_seed(), &[7; 32]);
+    assert_eq!(&**store.meta_get("cli/name").unwrap().unwrap(), b"laptop");
+    assert_eq!(biometric_token(dir.path()).unwrap(), None);
+}
+
+/// Changing to the same passphrase retunes the KDF and keeps quick unlock.
+#[test]
+fn changing_to_the_same_passphrase_retunes_the_kdf_and_keeps_quick_unlock() {
+    let dir = tempfile::tempdir().unwrap();
+    let store = init_with_params(dir.path(), b"pass", &[7; 32], FAST).unwrap();
+    let key = generate_biometric_key().unwrap();
+    store.set_biometric(&key, b"token").unwrap();
+    let retuned = KdfParams {
+        m_cost_kib: 16,
+        t_cost: 2,
+        p_cost: 1,
+    };
+    store
+        .change_passphrase_with_params(b"pass", b"pass", retuned)
+        .unwrap();
+    assert!(store.passphrase_check().unwrap().matches(b"pass"));
+    assert!(store.check_biometric(&key).unwrap());
+    assert_eq!(
+        store.biometric_token().unwrap().as_deref(),
+        Some(&b"token"[..])
+    );
+    drop(store);
+
+    let device = device_blocks(dir.path()).unwrap();
+    let slots = local::peek_slots(&device).unwrap().unwrap();
+    let (header, _) = read_slot(&slots).unwrap();
+    assert_eq!(header.params.m_cost_kib, 16);
+    assert_eq!(header.params.t_cost, 2);
+    assert_eq!(header.params.p_cost, 1);
+    let store = unlock(dir.path(), b"pass").unwrap();
+    assert_eq!(store.device_seed(), &[7; 32]);
+    assert!(store.check_biometric(&key).unwrap());
+}
+
 #[test]
 fn frames_and_vault_state_persist_per_vault() {
     let dir = tempfile::tempdir().unwrap();
